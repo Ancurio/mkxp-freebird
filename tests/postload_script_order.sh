@@ -25,11 +25,16 @@ inside { print }
 inside && /^static void showExc/ { exit }
 ' "$binding" > "$snippet"
 
-postload_line=$(grep -n 'postloadScripts' "$snippet" | tail -n 1 | cut -d: -f1 || true)
-reset_line=$(grep -n 'processReset();' "$snippet" | tail -n 1 | cut -d: -f1 || true)
+main_line=$(grep -n 'isMainScript(scriptName)' "$snippet" | head -n 1 | cut -d: -f1 || true)
+eval_line=$(grep -n 'evalString(string' "$snippet" | head -n 1 | cut -d: -f1 || true)
+hook_lines=$(grep -n 'runPostloadScripts(conf)' "$snippet" | cut -d: -f1 || true)
+fallback_line=$(grep -n 'processReset();' "$snippet" | tail -n 1 | cut -d: -f1 || true)
 
-if [ -z "$postload_line" ] || [ -z "$reset_line" ] || [ "$postload_line" -le "$reset_line" ]; then
-	echo "postload scripts must execute after the RPG Maker script loop" >&2
+first_hook=$(printf '%s\n' "$hook_lines" | head -n 1)
+last_hook=$(printf '%s\n' "$hook_lines" | tail -n 1)
+
+if [ -z "$main_line" ] || [ -z "$eval_line" ] || [ -z "$first_hook" ] || [ -z "$last_hook" ] || [ "$first_hook" -ge "$eval_line" ] || [ -z "$fallback_line" ] || [ "$last_hook" -le "$fallback_line" ]; then
+	echo "postload scripts must run before MAIN and have a post-loop fallback" >&2
 	exit 1
 fi
 

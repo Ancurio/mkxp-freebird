@@ -412,6 +412,20 @@ static void runCustomScript(const std::string &filename)
 	           newStringUTF8(filename.c_str(), filename.size()), NULL);
 }
 
+static void runPostloadScripts(const Config &conf)
+{
+	for (std::set<std::string>::const_iterator i = conf.postloadScripts.begin();
+	     i != conf.postloadScripts.end(); ++i)
+		runCustomScript(*i);
+}
+
+static bool isMainScript(const char *scriptName)
+{
+	return std::string(scriptName) == "MAIN" ||
+	       std::string(scriptName) == "Main" ||
+	       std::string(scriptName) == "main";
+}
+
 VALUE kernelLoadDataInt(const char *filename, bool rubyExc);
 
 struct BacktraceData
@@ -522,6 +536,8 @@ static void runRMXPScripts(BacktraceData &btData)
 	if (exc != Qnil)
 		return;
 
+	bool postloadExecuted = false;
+
 	while (true)
 	{
 		for (long i = 0; i < scriptCount; ++i)
@@ -544,6 +560,12 @@ static void runRMXPScripts(BacktraceData &btData)
 			fname = newStringUTF8(buf, len);
 			btData.scriptNames.insert(buf, scriptName);
 
+			if (!postloadExecuted && isMainScript(scriptName))
+			{
+				runPostloadScripts(conf);
+				postloadExecuted = true;
+			}
+
 			int state;
 			evalString(string, fname, &state);
 			if (state)
@@ -557,10 +579,9 @@ static void runRMXPScripts(BacktraceData &btData)
 		processReset();
 	}
 
-	/* Execute scripts after the RPG Maker script pack has loaded */
-	for (std::set<std::string>::const_iterator i = conf.postloadScripts.begin();
-	     i != conf.postloadScripts.end(); ++i)
-		runCustomScript(*i);
+	/* Games without a script named MAIN still get the hook. */
+	if (!postloadExecuted)
+		runPostloadScripts(conf);
 }
 
 static void showExc(VALUE exc, const BacktraceData &btData)
