@@ -362,6 +362,14 @@ runRMXPScripts(mrb_state *mrb, mrbc_context *ctx)
 	}
 
 	mrb_close(scriptMrb);
+	if (mrb->exc)
+		return;
+
+	/* Execute scripts after the RPG Maker script pack has loaded */
+	const Config &conf = shState->rtData().config;
+	for (std::set<std::string>::const_iterator i = conf.postloadScripts.begin();
+	     i != conf.postloadScripts.end(); ++i)
+		runCustomScript(mrb, ctx, i->c_str());
 }
 
 static void mrbBindingExecute()
