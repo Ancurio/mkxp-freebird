@@ -574,6 +574,9 @@ static void runRMXPScripts(BacktraceData &btData)
 					break;
 			}
 
+			RB_GC_GUARD(string);
+			RB_GC_GUARD(fname);
+
 			int state;
 			evalString(string, fname, &state);
 			if (state)

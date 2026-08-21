@@ -325,6 +325,7 @@ runRMXPScripts(mrb_state *mrb, mrbc_context *ctx)
 	decodeBuffer.resize(0x1000);
 
 	bool postloadExecuted = false;
+	bool decodeFailed = false;
 
 	for (int i = 0; i < scriptCount; ++i)
 	{
@@ -361,6 +362,7 @@ runRMXPScripts(mrb_state *mrb, mrbc_context *ctx)
 
 		if (result != Z_OK)
 		{
+			decodeFailed = true;
 			static char buffer[256];
 			snprintf(buffer, sizeof(buffer), "Error decoding script %d: '%s'",
 			         i, RSTRING_PTR(scriptName));
@@ -398,7 +400,7 @@ runRMXPScripts(mrb_state *mrb, mrbc_context *ctx)
 		return;
 
 	/* Games without a script named MAIN still get the hook. */
-	if (!postloadExecuted)
+	if (!postloadExecuted && !decodeFailed)
 		runPostloadScripts(mrb, ctx);
 }
 

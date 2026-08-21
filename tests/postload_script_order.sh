@@ -48,9 +48,18 @@ mri_hook_line=$(grep -n 'runPostloadScripts(conf)' "$snippet" | head -n 1 | cut 
 mri_eval_line=$(grep -n 'evalString(string' "$snippet" | head -n 1 | cut -d: -f1 || true)
 mri_error_line=$(awk -v hook="$mri_hook_line" -v eval="$mri_eval_line" \
 	'NR > hook && NR < eval && /rb_errinfo\(\)/ { print NR; exit }' "$snippet")
+mri_string_guard_line=$(awk -v hook="$mri_hook_line" -v eval="$mri_eval_line" \
+	'NR > hook && NR < eval && /RB_GC_GUARD\(string\)/ { print NR; exit }' "$snippet")
+mri_fname_guard_line=$(awk -v hook="$mri_hook_line" -v eval="$mri_eval_line" \
+	'NR > hook && NR < eval && /RB_GC_GUARD\(fname\)/ { print NR; exit }' "$snippet")
 
 if [ -z "$mri_error_line" ]; then
 	echo "MRI must check postload exceptions before evaluating MAIN" >&2
+	exit 1
+fi
+
+if [ -z "$mri_string_guard_line" ] || [ -z "$mri_fname_guard_line" ]; then
+	echo "MRI must keep eval values alive across postload hooks" >&2
 	exit 1
 fi
 
@@ -94,10 +103,14 @@ mruby_error_line=$(awk -v hook="$mruby_hook_line" -v eval="$mruby_eval_line" \
 	'NR > hook && NR < eval && /mrb->exc/ { print NR; exit }' "$mruby_snippet")
 mruby_restore_line=$(awk -v hook="$mruby_hook_line" -v eval="$mruby_eval_line" \
 	'NR > hook && NR < eval && /ctx->filename = RSTRING_PTR\(scriptName\)/ { print NR; exit }' "$mruby_snippet")
+mruby_decode_failed_line=$(grep -n 'decodeFailed = true' "$mruby_snippet" | head -n 1 | cut -d: -f1 || true)
+mruby_fallback_guard_line=$(grep -n 'if (!postloadExecuted && !decodeFailed)' "$mruby_snippet" | head -n 1 | cut -d: -f1 || true)
 
 if [ -z "$mruby_main_line" ] || [ -z "$mruby_hook_line" ] || [ -z "$mruby_eval_line" ] || \
 	[ "$mruby_main_line" -ge "$mruby_hook_line" ] || [ "$mruby_hook_line" -ge "$mruby_eval_line" ] || \
-	[ "$mruby_hook_count" -lt 2 ] || [ -z "$mruby_error_line" ] || [ -z "$mruby_restore_line" ]; then
+	[ "$mruby_hook_count" -lt 2 ] || [ -z "$mruby_error_line" ] || [ -z "$mruby_restore_line" ] || \
+	[ -z "$mruby_decode_failed_line" ] || [ -z "$mruby_fallback_guard_line" ] || \
+	[ "$mruby_decode_failed_line" -ge "$mruby_fallback_guard_line" ]; then
 	echo "MRuby must run postload scripts before MAIN and stop after hook errors" >&2
 	exit 1
 fi
