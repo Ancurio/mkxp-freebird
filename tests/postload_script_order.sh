@@ -5,6 +5,7 @@ root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 config_h="$root/src/config.h"
 config_cpp="$root/src/config.cpp"
 binding="$root/binding-mri/binding-mri.cpp"
+mruby_binding="$root/binding-mruby/binding-mruby.cpp"
 
 grep -q 'std::set<std::string> postloadScripts;' "$config_h" || {
 	echo "postloadScripts is missing from Config" >&2
@@ -40,6 +41,39 @@ fi
 
 if grep -q 'postloadExc' "$snippet"; then
 	echo "postload scripts must not be skipped by the stale exception guard" >&2
+	exit 1
+fi
+
+mri_hook_line=$(grep -n 'runPostloadScripts(conf)' "$snippet" | head -n 1 | cut -d: -f1 || true)
+mri_eval_line=$(grep -n 'evalString(string' "$snippet" | head -n 1 | cut -d: -f1 || true)
+mri_error_line=$(awk -v hook="$mri_hook_line" -v eval="$mri_eval_line" \
+	'NR > hook && NR < eval && /rb_errinfo\(\)/ { print NR; exit }' "$snippet")
+
+if [ -z "$mri_error_line" ]; then
+	echo "MRI must check postload exceptions before evaluating MAIN" >&2
+	exit 1
+fi
+
+mruby_snippet=$(mktemp "${TMPDIR:-/tmp}/mkxp-mruby-postload.XXXXXX")
+trap 'rm -f "$snippet" "$mruby_snippet"' EXIT HUP INT TERM
+
+awk '
+/^runRMXPScripts\(mrb_state \*mrb, mrbc_context \*ctx\)/ { inside = 1 }
+inside { print }
+inside && /^static void mrbBindingExecute/ { exit }
+' "$mruby_binding" > "$mruby_snippet"
+
+mruby_main_line=$(grep -n 'isMainScript' "$mruby_snippet" | head -n 1 | cut -d: -f1 || true)
+mruby_hook_line=$(grep -n 'runPostloadScripts' "$mruby_snippet" | head -n 1 | cut -d: -f1 || true)
+mruby_eval_line=$(grep -n 'mrb_load_nstring_cxt' "$mruby_snippet" | head -n 1 | cut -d: -f1 || true)
+mruby_hook_count=$(grep -c 'runPostloadScripts' "$mruby_snippet" || true)
+mruby_error_line=$(awk -v hook="$mruby_hook_line" -v eval="$mruby_eval_line" \
+	'NR > hook && NR < eval && /mrb->exc/ { print NR; exit }' "$mruby_snippet")
+
+if [ -z "$mruby_main_line" ] || [ -z "$mruby_hook_line" ] || [ -z "$mruby_eval_line" ] || \
+	[ "$mruby_main_line" -ge "$mruby_hook_line" ] || [ "$mruby_hook_line" -ge "$mruby_eval_line" ] || \
+	[ "$mruby_hook_count" -lt 2 ] || [ -z "$mruby_error_line" ]; then
+	echo "MRuby must run postload scripts before MAIN and stop after hook errors" >&2
 	exit 1
 fi
 

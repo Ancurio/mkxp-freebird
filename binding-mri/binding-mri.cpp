@@ -562,8 +562,12 @@ static void runRMXPScripts(BacktraceData &btData)
 
 			if (!postloadExecuted && isMainScript(scriptName))
 			{
-				runPostloadScripts(conf);
 				postloadExecuted = true;
+				runPostloadScripts(conf);
+
+				VALUE exc = rb_errinfo();
+				if (!NIL_P(exc))
+					break;
 			}
 
 			int state;
