@@ -33,4 +33,9 @@ if [ -z "$postload_line" ] || [ -z "$reset_line" ] || [ "$postload_line" -le "$r
 	exit 1
 fi
 
+if grep -q 'postloadExc' "$snippet"; then
+	echo "postload scripts must not be skipped by the stale exception guard" >&2
+	exit 1
+fi
+
 echo "postload script order is valid"

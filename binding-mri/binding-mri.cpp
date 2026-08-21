@@ -557,10 +557,6 @@ static void runRMXPScripts(BacktraceData &btData)
 		processReset();
 	}
 
-	VALUE postloadExc = rb_gv_get("$!");
-	if (postloadExc != Qnil)
-		return;
-
 	/* Execute scripts after the RPG Maker script pack has loaded */
 	for (std::set<std::string>::const_iterator i = conf.postloadScripts.begin();
 	     i != conf.postloadScripts.end(); ++i)
