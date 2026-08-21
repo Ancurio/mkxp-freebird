@@ -379,6 +379,7 @@ runRMXPScripts(mrb_state *mrb, mrbc_context *ctx)
 			runPostloadScripts(mrb, ctx);
 			if (mrb->exc)
 				break;
+			ctx->filename = RSTRING_PTR(scriptName);
 		}
 
 		int ai = mrb_gc_arena_save(mrb);

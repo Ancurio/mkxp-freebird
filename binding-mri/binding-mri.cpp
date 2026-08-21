@@ -416,7 +416,11 @@ static void runPostloadScripts(const Config &conf)
 {
 	for (std::set<std::string>::const_iterator i = conf.postloadScripts.begin();
 	     i != conf.postloadScripts.end(); ++i)
+	{
 		runCustomScript(*i);
+		if (!NIL_P(rb_errinfo()))
+			break;
+	}
 }
 
 static bool isMainScript(const char *scriptName)
@@ -584,7 +588,7 @@ static void runRMXPScripts(BacktraceData &btData)
 	}
 
 	/* Games without a script named MAIN still get the hook. */
-	if (!postloadExecuted)
+	if (!postloadExecuted && NIL_P(rb_errinfo()))
 		runPostloadScripts(conf);
 }
 

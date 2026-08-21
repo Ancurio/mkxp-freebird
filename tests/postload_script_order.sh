@@ -54,8 +54,31 @@ if [ -z "$mri_error_line" ]; then
 	exit 1
 fi
 
+mri_postload_snippet=$(mktemp "${TMPDIR:-/tmp}/mkxp-mri-postload.XXXXXX")
+trap 'rm -f "$snippet" "$mri_postload_snippet"' EXIT HUP INT TERM
+
+awk '
+/^static void runPostloadScripts\(const Config &conf\)/ { inside = 1 }
+inside { print }
+inside && /^}/ { exit }
+' "$binding" > "$mri_postload_snippet"
+
+if ! awk '
+/!NIL_P\(rb_errinfo\(\)\)/ { checked = 1 }
+checked && /break;/ { found = 1; exit }
+END { exit !found }
+' "$mri_postload_snippet"; then
+	echo "MRI must stop postload scripts after the first hook error" >&2
+	exit 1
+fi
+
+if ! grep -q 'if (!postloadExecuted && NIL_P(rb_errinfo()))' "$snippet"; then
+	echo "MRI fallback must not run after a script error" >&2
+	exit 1
+fi
+
 mruby_snippet=$(mktemp "${TMPDIR:-/tmp}/mkxp-mruby-postload.XXXXXX")
-trap 'rm -f "$snippet" "$mruby_snippet"' EXIT HUP INT TERM
+trap 'rm -f "$snippet" "$mri_postload_snippet" "$mruby_snippet"' EXIT HUP INT TERM
 
 awk '
 /^runRMXPScripts\(mrb_state \*mrb, mrbc_context \*ctx\)/ { inside = 1 }
@@ -69,10 +92,12 @@ mruby_eval_line=$(grep -n 'mrb_load_nstring_cxt' "$mruby_snippet" | head -n 1 | 
 mruby_hook_count=$(grep -c 'runPostloadScripts' "$mruby_snippet" || true)
 mruby_error_line=$(awk -v hook="$mruby_hook_line" -v eval="$mruby_eval_line" \
 	'NR > hook && NR < eval && /mrb->exc/ { print NR; exit }' "$mruby_snippet")
+mruby_restore_line=$(awk -v hook="$mruby_hook_line" -v eval="$mruby_eval_line" \
+	'NR > hook && NR < eval && /ctx->filename = RSTRING_PTR\(scriptName\)/ { print NR; exit }' "$mruby_snippet")
 
 if [ -z "$mruby_main_line" ] || [ -z "$mruby_hook_line" ] || [ -z "$mruby_eval_line" ] || \
 	[ "$mruby_main_line" -ge "$mruby_hook_line" ] || [ "$mruby_hook_line" -ge "$mruby_eval_line" ] || \
-	[ "$mruby_hook_count" -lt 2 ] || [ -z "$mruby_error_line" ]; then
+	[ "$mruby_hook_count" -lt 2 ] || [ -z "$mruby_error_line" ] || [ -z "$mruby_restore_line" ]; then
 	echo "MRuby must run postload scripts before MAIN and stop after hook errors" >&2
 	exit 1
 fi
