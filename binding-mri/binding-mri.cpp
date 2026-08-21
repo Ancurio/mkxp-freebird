@@ -557,8 +557,8 @@ static void runRMXPScripts(BacktraceData &btData)
 		processReset();
 	}
 
-	VALUE exc = rb_gv_get("$!");
-	if (exc != Qnil)
+	VALUE postloadExc = rb_gv_get("$!");
+	if (postloadExc != Qnil)
 		return;
 
 	/* Execute scripts after the RPG Maker script pack has loaded */
