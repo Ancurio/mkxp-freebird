@@ -222,6 +222,27 @@ runCustomScript(mrb_state *mrb, mrbc_context *ctx, const char *filename)
 	fclose(f);
 }
 
+static bool
+isMainScript(const char *scriptName)
+{
+	return std::string(scriptName) == "MAIN" ||
+	       std::string(scriptName) == "Main" ||
+	       std::string(scriptName) == "main";
+}
+
+static void
+runPostloadScripts(mrb_state *mrb, mrbc_context *ctx)
+{
+	const Config &conf = shState->rtData().config;
+	for (std::set<std::string>::const_iterator i = conf.postloadScripts.begin();
+	     i != conf.postloadScripts.end(); ++i)
+	{
+		runCustomScript(mrb, ctx, i->c_str());
+		if (mrb->exc)
+			break;
+	}
+}
+
 static void
 runMrbFile(mrb_state *mrb, const char *filename)
 {
@@ -303,6 +324,9 @@ runRMXPScripts(mrb_state *mrb, mrbc_context *ctx)
 	std::string decodeBuffer;
 	decodeBuffer.resize(0x1000);
 
+	bool postloadExecuted = false;
+	bool decodeFailed = false;
+
 	for (int i = 0; i < scriptCount; ++i)
 	{
 		mrb_value script = mrb_ary_entry(scriptArray, i);
@@ -338,6 +362,7 @@ runRMXPScripts(mrb_state *mrb, mrbc_context *ctx)
 
 		if (result != Z_OK)
 		{
+			decodeFailed = true;
 			static char buffer[256];
 			snprintf(buffer, sizeof(buffer), "Error decoding script %d: '%s'",
 			         i, RSTRING_PTR(scriptName));
@@ -349,6 +374,15 @@ runRMXPScripts(mrb_state *mrb, mrbc_context *ctx)
 
 		ctx->filename = RSTRING_PTR(scriptName);
 		ctx->lineno = 1;
+
+		if (!postloadExecuted && isMainScript(RSTRING_PTR(scriptName)))
+		{
+			postloadExecuted = true;
+			runPostloadScripts(mrb, ctx);
+			if (mrb->exc)
+				break;
+			ctx->filename = RSTRING_PTR(scriptName);
+		}
 
 		int ai = mrb_gc_arena_save(mrb);
 
@@ -362,6 +396,12 @@ runRMXPScripts(mrb_state *mrb, mrbc_context *ctx)
 	}
 
 	mrb_close(scriptMrb);
+	if (mrb->exc)
+		return;
+
+	/* Games without a script named MAIN still get the hook. */
+	if (!postloadExecuted && !decodeFailed)
+		runPostloadScripts(mrb, ctx);
 }
 
 static void mrbBindingExecute()
